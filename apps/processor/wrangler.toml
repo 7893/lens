@@ -22,7 +22,7 @@ class_name = "LensIngestWorkflow"
 # Workers AI (Vision & Embedding)
 [ai]
 binding = "AI"
-gateway = { id = "REDACTED-ACCOUNT-ID/lens-gateway" }
+gateway = "lens-gateway"
 
 # Queue Producer (From Cron -> Queue)
 [[queues.producers]]

@@ -23,7 +23,7 @@ index_name = "lens-vectors"
 # Workers AI (Embedding)
 [ai]
 binding = "AI"
-gateway = { id = "REDACTED-ACCOUNT-ID/lens-gateway" }
+gateway = "lens-gateway"
 
 # R2 Bucket (Image Storage)
 [[r2_buckets]]
