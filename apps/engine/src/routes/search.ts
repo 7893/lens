@@ -14,9 +14,12 @@ search.use('/', rateLimit);
  * High-performance semantic search entry point.
  * Supports standard JSON responses as well as Server-Sent Events (SSE) streaming via `?stream=true`.
  */
+const MAX_QUERY_LENGTH = 200;
+
 search.get('/', async (c) => {
   const q = c.req.query('q');
-  if (!q) return c.json({ error: 'Missing query param "q"' }, 400);
+  if (!q || !q.trim()) return c.json({ error: 'Missing query param "q"' }, 400);
+  if (q.length > MAX_QUERY_LENGTH) return c.json({ error: `Query too long (max ${MAX_QUERY_LENGTH} characters)` }, 400);
 
   const isStream = c.req.query('stream') === 'true' || c.req.header('accept')?.includes('text/event-stream');
   const cursor = c.req.query('cursor');
@@ -79,7 +82,7 @@ search.get('/', async (c) => {
           trace.traceId,
         );
 
-        // Cache non-empty completed result in edge cache
+        // Cache non-empty completed result in edge cache and record suggestion
         if (finalResult.results.length > 0) {
           const fullResponse = new Response(JSON.stringify(finalResult), {
             headers: {
@@ -88,8 +91,8 @@ search.get('/', async (c) => {
             },
           });
           c.executionCtx.waitUntil(cache.put(cacheKey, fullResponse));
+          c.executionCtx.waitUntil(recordSuggestion(c.env.SETTINGS, q));
         }
-        c.executionCtx.waitUntil(recordSuggestion(c.env.SETTINGS, q));
 
         if (finalResult.telemetry) {
           logger.trackSearch({
@@ -129,8 +132,8 @@ search.get('/', async (c) => {
     // Post-processing (Async)
     if (hasResults) {
       c.executionCtx.waitUntil(cache.put(cacheKey, response.clone()));
+      c.executionCtx.waitUntil(recordSuggestion(c.env.SETTINGS, q));
     }
-    c.executionCtx.waitUntil(recordSuggestion(c.env.SETTINGS, q));
 
     if (result.telemetry) {
       logger.trackSearch({

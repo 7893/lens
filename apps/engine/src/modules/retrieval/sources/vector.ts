@@ -3,7 +3,10 @@ import { AI_MODELS, Logger } from '@lens/shared';
 import { tracing } from 'cloudflare:workers';
 import { runAiWithQuotaFallback } from '../../../platform/cloudflare';
 
-type AiTextResponse = { response?: string };
+type AiTextResponse = {
+  response?: string;
+  usage?: { prompt_tokens?: number; completion_tokens?: number };
+};
 type AiEmbeddingResponse = { data: number[][] };
 
 const AGENT_NAME = 'lens-search-agent';
@@ -77,7 +80,7 @@ export class VectorCandidateSource implements CandidateSource {
     }
 
     // Fast-path: skip LLM expansion for clean English queries
-    const isCleanEnglish = /^[a-zA-Z0-9\s.,'?!-_]+$/.test(query);
+    const isCleanEnglish = /^[a-zA-Z0-9\s.,'?!_-]+$/.test(query);
     if (isCleanEnglish) {
       try {
         await this.settingsKv.put(cacheKey, query, { expirationTtl: 604800 });
@@ -100,6 +103,7 @@ export class VectorCandidateSource implements CandidateSource {
         chatSpan.setAttribute('gen_ai.agent.id', AGENT_ID);
         if (convId) chatSpan.setAttribute('gen_ai.conversation.id', convId);
         chatSpan.setAttribute('gen_ai.request.model', AI_MODELS.TEXT_FAST);
+        chatSpan.setAttribute('gen_ai.provider.name', 'cloudflare-workers-ai');
         chatSpan.setAttribute('gen_ai.system', 'cloudflare-workers-ai');
         chatSpan.setAttribute('gen_ai.input.messages', JSON.stringify([{ role: 'user', content: prompt }]));
 
@@ -114,6 +118,12 @@ export class VectorCandidateSource implements CandidateSource {
           'gen_ai.output.messages',
           JSON.stringify([{ role: 'assistant', content: res.response || '' }]),
         );
+        if (res.usage?.prompt_tokens !== undefined) {
+          chatSpan.setAttribute('gen_ai.usage.input_tokens', res.usage.prompt_tokens);
+        }
+        if (res.usage?.completion_tokens !== undefined) {
+          chatSpan.setAttribute('gen_ai.usage.output_tokens', res.usage.completion_tokens);
+        }
         return res;
       });
 
@@ -131,14 +141,15 @@ export class VectorCandidateSource implements CandidateSource {
   }
 
   private async generateEmbedding(text: string, convId?: string): Promise<number[]> {
-    const embeddingResp = await tracing.enterSpan('chat', async (chatSpan) => {
-      chatSpan.setAttribute('gen_ai.operation.name', 'chat');
-      chatSpan.setAttribute('gen_ai.agent.name', AGENT_NAME);
-      chatSpan.setAttribute('gen_ai.agent.id', AGENT_ID);
-      if (convId) chatSpan.setAttribute('gen_ai.conversation.id', convId);
-      chatSpan.setAttribute('gen_ai.request.model', AI_MODELS.EMBED);
-      chatSpan.setAttribute('gen_ai.system', 'cloudflare-workers-ai');
-      chatSpan.setAttribute('gen_ai.input.messages', JSON.stringify({ text: [text] }));
+    const embeddingResp = await tracing.enterSpan('embeddings', async (embedSpan) => {
+      embedSpan.setAttribute('gen_ai.operation.name', 'embeddings');
+      embedSpan.setAttribute('gen_ai.agent.name', AGENT_NAME);
+      embedSpan.setAttribute('gen_ai.agent.id', AGENT_ID);
+      if (convId) embedSpan.setAttribute('gen_ai.conversation.id', convId);
+      embedSpan.setAttribute('gen_ai.request.model', AI_MODELS.EMBED);
+      embedSpan.setAttribute('gen_ai.provider.name', 'cloudflare-workers-ai');
+      embedSpan.setAttribute('gen_ai.system', 'cloudflare-workers-ai');
+      embedSpan.setAttribute('gen_ai.input.messages', JSON.stringify({ text: [text] }));
 
       const { result: res } = await runAiWithQuotaFallback<AiEmbeddingResponse>(
         this.ai,
@@ -147,7 +158,7 @@ export class VectorCandidateSource implements CandidateSource {
         this.logger,
       );
 
-      chatSpan.setAttribute('gen_ai.output.messages', JSON.stringify({ dimensions: res.data?.[0]?.length || 0 }));
+      embedSpan.setAttribute('gen_ai.output.messages', JSON.stringify({ dimensions: res.data?.[0]?.length || 0 }));
       return res;
     });
 

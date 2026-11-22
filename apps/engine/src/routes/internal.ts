@@ -47,7 +47,7 @@ internal.get('/health', async (c) => {
   }
 
   return c.json({
-    status: d1Status === 'healthy' && kvStatus === 'healthy' ? 'healthy' : 'degraded',
+    status: d1Status === 'healthy' && r2Status === 'healthy' && kvStatus === 'healthy' ? 'healthy' : 'degraded',
     environment: c.env.ENVIRONMENT || 'development',
     activeGeneration,
     dependencies: {
@@ -111,15 +111,26 @@ internal.post('/config', async (c) => {
   const operator = 'internal-service';
   const correlationId = crypto.randomUUID();
 
-  const body = await c.req.json<{
-    key: string;
-    version: string;
-    value: unknown;
-    description?: string;
-    reason: string;
-  }>();
+  const body = await c.req
+    .json<{
+      key?: unknown;
+      version?: unknown;
+      value?: unknown;
+      description?: unknown;
+      reason?: unknown;
+    }>()
+    .catch(() => null);
 
-  if (!body.key || !body.version || !body.value || !body.reason) {
+  if (
+    !body ||
+    typeof body.key !== 'string' ||
+    !body.key ||
+    typeof body.version !== 'string' ||
+    !body.version ||
+    body.value === undefined ||
+    typeof body.reason !== 'string' ||
+    !body.reason
+  ) {
     return c.json({ error: 'Missing required fields: key, version, value, reason' }, 400);
   }
 
@@ -127,7 +138,7 @@ internal.post('/config', async (c) => {
     key: body.key,
     version: body.version,
     value: body.value,
-    description: body.description,
+    description: typeof body.description === 'string' ? body.description : undefined,
     updatedBy: operator,
     reason: body.reason,
     correlationId,

@@ -10,11 +10,57 @@ import internal from '../routes/internal';
 
 export const app = new Hono<{ Bindings: ApiBindings }>();
 
-// Middleware
+const PROD_ALLOWED_ORIGINS = new Set(['https://lens.53.workers.dev']);
+const DEV_ALLOWED_ORIGINS = new Set(['http://localhost:5173']);
+
+// Security Headers Middleware
+app.use('/*', async (c, next) => {
+  await next();
+  const applySecurityHeaders = (headers: Headers) => {
+    headers.set('Strict-Transport-Security', 'max-age=63072000; includeSubDomains; preload');
+    headers.set('X-Content-Type-Options', 'nosniff');
+    headers.set('X-Frame-Options', 'DENY');
+    headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+  };
+  try {
+    applySecurityHeaders(c.res.headers);
+  } catch {
+    const headers = new Headers(c.res.headers);
+    applySecurityHeaders(headers);
+    c.res = new Response(c.res.body, {
+      status: c.res.status,
+      statusText: c.res.statusText,
+      headers,
+    });
+  }
+});
+
+// CORS Middleware
 app.use(
   '/*',
-  cors({ origin: ['https://lens.53.workers.dev', 'http://localhost:5173'], allowMethods: ['GET', 'POST'] }),
+  cors({
+    origin: (origin, c) => {
+      const path = c.req.path;
+      if (path.startsWith('/api/admin') || path.startsWith('/internal')) {
+        return null;
+      }
+      if (PROD_ALLOWED_ORIGINS.has(origin)) {
+        return origin;
+      }
+      if (c.env?.ENVIRONMENT !== 'production' && DEV_ALLOWED_ORIGINS.has(origin)) {
+        return origin;
+      }
+      return null;
+    },
+    allowMethods: ['GET', 'POST'],
+  }),
 );
+
+// Global Error Handler
+app.onError((err, c) => {
+  console.error('[HTTP_ERROR]', err);
+  return c.json({ error: 'Internal Server Error' }, 500);
+});
 
 // Health check
 app.get('/health', (c) => c.json({ status: 'healthy', name: 'lens' }));

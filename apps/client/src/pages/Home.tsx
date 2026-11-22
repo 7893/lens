@@ -7,7 +7,13 @@ import { ImageCard } from '../components/gallery/ImageCard';
 import { ImageModal } from '../components/modals/ImageModal';
 import { SearchBar } from '../components/search/SearchBar';
 
-const fetcher = (url: string) => fetch(url).then((r) => r.json());
+const fetcher = async (url: string) => {
+  const r = await fetch(url);
+  if (!r.ok) {
+    throw new Error(`Request failed with status ${r.status}`);
+  }
+  return r.json();
+};
 
 function SkeletonCard({ height }: { height: number }) {
   return (

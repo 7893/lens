@@ -172,6 +172,8 @@ describe('Unsplash Rate Limiting & Circuit Breaker (KI-001)', () => {
       };
 
       const mockEnv = {
+        CLOUDFLARE_API_TOKEN: 'test-cloudflare-api-token-12345',
+        CLOUDFLARE_ACCOUNT_ID: 'test-account-id',
         DB: mockDb,
         PHOTO_QUEUE: mockQueue,
         SETTINGS: {
@@ -179,22 +181,61 @@ describe('Unsplash Rate Limiting & Circuit Breaker (KI-001)', () => {
         },
       } as unknown as ProcessorBindings;
 
+      const originalFetch = global.fetch;
+      global.fetch = vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          data: {
+            viewer: {
+              accounts: [{ aiGatewayRequestsAdaptiveGroups: [] }],
+            },
+          },
+        }),
+      } as unknown as Response);
+
+      try {
+        const evolution = new EvolutionService(mockEnv, logger);
+        const settings: IngestionSettings = {
+          // Scheduled trigger time is set to an arbitrary time that won't match Date.now()
+          evolution_trigger_utc: '03:15',
+          daily_evolution_limit_usd: 0.5,
+        };
+
+        // Regular pulse should return 0 because time does not match
+        const normalEvolved = await evolution.pulse(settings);
+        expect(normalEvolved).toBe(0);
+        expect(mockQueue.sendBatch).not.toHaveBeenCalled();
+
+        // Trigger fallback evolution (bypasses UTC check)
+        const fallbackEvolved = await evolution.triggerFallbackEvolution(settings);
+        expect(fallbackEvolved).toBe(2);
+        expect(mockQueue.sendBatch).toHaveBeenCalledTimes(1);
+      } finally {
+        global.fetch = originalFetch;
+      }
+    });
+
+    it('fails closed when billing credentials are missing', async () => {
+      const logger = new Logger(createTrace('TEST'));
+      const mockQueue = {
+        sendBatch: vi.fn().mockResolvedValue(undefined),
+      };
+      const mockEnv = {
+        DB: { prepare: vi.fn() },
+        PHOTO_QUEUE: mockQueue,
+        SETTINGS: {
+          get: vi.fn().mockResolvedValue(JSON.stringify({ evolution_cost_per_image_usd: 0.001 })),
+        },
+      } as unknown as ProcessorBindings;
+
       const evolution = new EvolutionService(mockEnv, logger);
-      const settings: IngestionSettings = {
-        // Scheduled trigger time is set to an arbitrary time that won't match Date.now()
+      const evolved = await evolution.triggerFallbackEvolution({
         evolution_trigger_utc: '03:15',
         daily_evolution_limit_usd: 0.5,
-      };
+      });
 
-      // Regular pulse should return 0 because time does not match
-      const normalEvolved = await evolution.pulse(settings);
-      expect(normalEvolved).toBe(0);
+      expect(evolved).toBe(0);
       expect(mockQueue.sendBatch).not.toHaveBeenCalled();
-
-      // Trigger fallback evolution (bypasses UTC check)
-      const fallbackEvolved = await evolution.triggerFallbackEvolution(settings);
-      expect(fallbackEvolved).toBe(2);
-      expect(mockQueue.sendBatch).toHaveBeenCalledTimes(1);
     });
   });
 });

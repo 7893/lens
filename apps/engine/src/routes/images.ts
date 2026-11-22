@@ -11,7 +11,13 @@ const images = new Hono<{ Bindings: ApiBindings }>();
 images.get('/latest', async (c) => {
   const cacheKey = 'cache:latest';
   const cached = await c.env.SETTINGS.get(cacheKey);
-  if (cached) return c.json(JSON.parse(cached));
+  if (cached) {
+    try {
+      return c.json(JSON.parse(cached));
+    } catch {
+      // Fall through to DB query if cached JSON is malformed
+    }
+  }
 
   const { results } = await c.env.DB.prepare(
     'SELECT * FROM images WHERE ai_caption IS NOT NULL ORDER BY created_at DESC LIMIT 100',
@@ -37,7 +43,13 @@ images.get('/:id', async (c) => {
 
   // L1: KV Cache
   const cached = await c.env.SETTINGS.get(cacheKey);
-  if (cached) return c.json(JSON.parse(cached));
+  if (cached) {
+    try {
+      return c.json(JSON.parse(cached));
+    } catch {
+      // Fall through to DB query if cached JSON is malformed
+    }
+  }
 
   // L2: D1 Query
   const image = await c.env.DB.prepare('SELECT * FROM images WHERE id = ?').bind(id).first<DBImage>();
@@ -85,6 +97,7 @@ images.get('/:prefix/:yearmonth/:filename', async (c) => {
   object.writeHttpMetadata(headers);
   headers.set('etag', object.httpEtag);
   headers.set('cache-control', 'public, max-age=31536000, immutable');
+  headers.set('x-content-type-options', 'nosniff');
 
   const response = new Response(object.body, { headers });
   c.executionCtx.waitUntil(cache.put(c.req.raw, response.clone()));
@@ -138,6 +151,7 @@ images.get('/:type/:filename', async (c) => {
   object.writeHttpMetadata(headers);
   headers.set('etag', object.httpEtag);
   headers.set('cache-control', 'public, max-age=31536000, immutable');
+  headers.set('x-content-type-options', 'nosniff');
 
   const response = new Response(object.body, { headers });
   c.executionCtx.waitUntil(cache.put(c.req.raw, response.clone()));

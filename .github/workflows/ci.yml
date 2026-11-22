@@ -6,15 +6,23 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
   setup:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v5
         with:
-          node-version: '26.13.0'
+          node-version: '26.13.x'
           cache: pnpm
 
       - name: Install dependencies
@@ -36,14 +44,16 @@ jobs:
   lint:
     needs: setup
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v5
         with:
-          node-version: '26.13.0'
+          node-version: '26.13.x'
 
       - name: Restore dependencies
+        id: restore-deps
         uses: actions/cache/restore@v4
         with:
           path: |
@@ -53,19 +63,28 @@ jobs:
             packages/shared/dist
           key: deps-${{ github.sha }}
 
+      - name: Fallback install on cache miss
+        if: steps.restore-deps.outputs.cache-hit != 'true'
+        run: |
+          pnpm install --ignore-scripts --frozen-lockfile
+          pnpm --filter=@lens/shared run build
+
       - run: pnpm run lint
+      - run: pnpm run check:docs
 
   test:
     needs: setup
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v5
         with:
-          node-version: '26.13.0'
+          node-version: '26.13.x'
 
       - name: Restore dependencies
+        id: restore-deps
         uses: actions/cache/restore@v4
         with:
           path: |
@@ -74,6 +93,12 @@ jobs:
             packages/*/node_modules
             packages/shared/dist
           key: deps-${{ github.sha }}
+
+      - name: Fallback install on cache miss
+        if: steps.restore-deps.outputs.cache-hit != 'true'
+        run: |
+          pnpm install --ignore-scripts --frozen-lockfile
+          pnpm --filter=@lens/shared run build
 
       - run: mkdir -p apps/engine/public
       - run: pnpm run test
@@ -81,14 +106,16 @@ jobs:
   typecheck:
     needs: setup
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v5
         with:
-          node-version: '26.13.0'
+          node-version: '26.13.x'
 
       - name: Restore dependencies
+        id: restore-deps
         uses: actions/cache/restore@v4
         with:
           path: |
@@ -97,6 +124,12 @@ jobs:
             packages/*/node_modules
             packages/shared/dist
           key: deps-${{ github.sha }}
+
+      - name: Fallback install on cache miss
+        if: steps.restore-deps.outputs.cache-hit != 'true'
+        run: |
+          pnpm install --ignore-scripts --frozen-lockfile
+          pnpm --filter=@lens/shared run build
 
       - run: pnpm run typecheck
 
@@ -104,14 +137,16 @@ jobs:
     needs: [lint, test, typecheck]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v5
         with:
-          node-version: '26.13.0'
+          node-version: '26.13.x'
 
       - name: Restore dependencies
+        id: restore-deps
         uses: actions/cache/restore@v4
         with:
           path: |
@@ -120,6 +155,12 @@ jobs:
             packages/*/node_modules
             packages/shared/dist
           key: deps-${{ github.sha }}
+
+      - name: Fallback install on cache miss
+        if: steps.restore-deps.outputs.cache-hit != 'true'
+        run: |
+          pnpm install --ignore-scripts --frozen-lockfile
+          pnpm --filter=@lens/shared run build
 
       - name: Build client
         run: pnpm --filter=@lens/client run build

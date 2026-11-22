@@ -6,7 +6,13 @@ const stats = new Hono<{ Bindings: ApiBindings }>();
 stats.get('/', async (c) => {
   const cacheKey = 'stats:summary';
   const cached = await c.env.SETTINGS.get(cacheKey);
-  if (cached) return c.json(JSON.parse(cached));
+  if (cached) {
+    try {
+      return c.json(JSON.parse(cached));
+    } catch {
+      // Fall through to DB query if cached JSON is malformed
+    }
+  }
 
   const { results } = await c.env.DB.prepare(
     `SELECT 
@@ -29,11 +35,28 @@ stats.get('/', async (c) => {
 
 stats.post('/track', async (c) => {
   const body = await c.req.json().catch(() => null);
-  if (!body) return c.json({ error: 'Invalid JSON body' }, 400);
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return c.json({ error: 'Invalid JSON body' }, 400);
+  }
 
-  const { sessionId, action, query, photoId, timeToClickMs } = body;
-  if (!sessionId || !action) {
+  const { sessionId, action, query, photoId, timeToClickMs } = body as Record<string, unknown>;
+  if (typeof sessionId !== 'string' || !sessionId.trim() || typeof action !== 'string' || !action.trim()) {
     return c.json({ error: 'Missing sessionId or action' }, 400);
+  }
+  if (sessionId.length > 128 || action.length > 64) {
+    return c.json({ error: 'Invalid field length' }, 400);
+  }
+  if (query !== undefined && (typeof query !== 'string' || query.length > 200)) {
+    return c.json({ error: 'Invalid query field' }, 400);
+  }
+  if (photoId !== undefined && (typeof photoId !== 'string' || photoId.length > 128)) {
+    return c.json({ error: 'Invalid photoId field' }, 400);
+  }
+  if (
+    timeToClickMs !== undefined &&
+    (typeof timeToClickMs !== 'number' || !Number.isFinite(timeToClickMs) || timeToClickMs < 0)
+  ) {
+    return c.json({ error: 'Invalid timeToClickMs field' }, 400);
   }
 
   const trace = createTrace('TRACK');

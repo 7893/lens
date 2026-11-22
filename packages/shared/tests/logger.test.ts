@@ -84,7 +84,7 @@ describe('Logger', () => {
     });
 
     expect(dataPoints).toHaveLength(1);
-    const dp = dataPoints[0] as any;
+    const dp = dataPoints[0] as { indexes: string[]; blobs: string[]; doubles: number[] };
     expect(dp.indexes).toContain('SEARCH-123');
     expect(dp.blobs).toContain('search_advanced');
     expect(dp.blobs).toContain('success');
@@ -110,7 +110,7 @@ describe('Logger', () => {
     });
 
     expect(dataPoints).toHaveLength(1);
-    const dp = dataPoints[0] as any;
+    const dp = dataPoints[0] as { indexes: string[]; blobs: string[]; doubles: number[] };
     expect(dp.blobs).toContain('ai_cost');
     expect(dp.blobs).toContain('photo1');
     expect(dp.blobs).toContain('llama-4');
@@ -136,7 +136,7 @@ describe('Logger', () => {
     });
 
     expect(dataPoints).toHaveLength(1);
-    const dp = dataPoints[0] as any;
+    const dp = dataPoints[0] as { indexes: string[]; blobs: string[]; doubles: number[] };
     expect(dp.indexes).toEqual(['sess-abc']);
     expect(dp.blobs).toContain('frontend_engagement');
     expect(dp.blobs).toContain('click');

@@ -2,11 +2,22 @@ import { Hono } from 'hono';
 import { ApiBindings, SuggestResponse } from '@lens/shared';
 
 const suggest = new Hono<{ Bindings: ApiBindings }>();
+const MAX_QUERY_LENGTH = 200;
+
+function parseSuggestEntries(raw: string | null): string[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : [];
+  } catch {
+    return [];
+  }
+}
 
 /** Build the KV key for a given query prefix (first 2 chars). */
 export function buildSuggestKey(query: string): string | null {
   const normalized = query.toLowerCase().trim();
-  if (normalized.length < 2) return null;
+  if (normalized.length < 2 || normalized.length > MAX_QUERY_LENGTH) return null;
   return `suggest:prefix:${normalized.slice(0, 2)}`;
 }
 
@@ -16,13 +27,13 @@ export function buildSuggestKey(query: string): string | null {
  */
 export async function recordSuggestion(kv: KVNamespace, rawQuery: string): Promise<void> {
   const normalized = rawQuery.toLowerCase().trim();
-  if (normalized.length < 2) return;
+  if (normalized.length < 2 || normalized.length > MAX_QUERY_LENGTH) return;
 
   const key = buildSuggestKey(normalized);
   if (!key) return;
 
   const existing = await kv.get(key);
-  const entries: string[] = existing ? JSON.parse(existing) : [];
+  const entries = parseSuggestEntries(existing);
 
   // Deduplicate
   if (entries.includes(normalized)) return;
@@ -36,7 +47,7 @@ export async function recordSuggestion(kv: KVNamespace, rawQuery: string): Promi
 
 suggest.get('/', async (c) => {
   const q = c.req.query('q');
-  if (!q || q.trim().length < 2) {
+  if (!q || q.trim().length < 2 || q.length > MAX_QUERY_LENGTH) {
     return c.json<SuggestResponse>({ suggestions: [] });
   }
 
@@ -46,7 +57,7 @@ suggest.get('/', async (c) => {
   const data = await c.env.SETTINGS.get(key);
   if (!data) return c.json<SuggestResponse>({ suggestions: [] });
 
-  const entries: string[] = JSON.parse(data);
+  const entries = parseSuggestEntries(data);
   const prefix = q.toLowerCase().trim();
   const matches = entries.filter((e) => e.startsWith(prefix)).slice(0, 8);
 

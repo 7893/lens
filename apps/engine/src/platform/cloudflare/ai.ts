@@ -148,6 +148,7 @@ export async function analyzeImage(
       chatSpan.setAttribute('gen_ai.agent.id', VISION_AGENT_ID);
       chatSpan.setAttribute('gen_ai.conversation.id', photoId);
       chatSpan.setAttribute('gen_ai.request.model', model);
+      chatSpan.setAttribute('gen_ai.provider.name', 'cloudflare-workers-ai');
       chatSpan.setAttribute('gen_ai.system', 'cloudflare-workers-ai');
       chatSpan.setAttribute(
         'gen_ai.input.messages',
@@ -181,9 +182,12 @@ export async function analyzeImage(
 
       const preview = typeof res.response === 'string' ? res.response : JSON.stringify(res.response ?? '');
       chatSpan.setAttribute('gen_ai.output.messages', JSON.stringify([{ role: 'assistant', content: preview }]));
-      if (res.usage?.prompt_tokens) chatSpan.setAttribute('gen_ai.usage.input_tokens', res.usage.prompt_tokens);
-      if (res.usage?.completion_tokens)
+      if (res.usage?.prompt_tokens !== undefined) {
+        chatSpan.setAttribute('gen_ai.usage.input_tokens', res.usage.prompt_tokens);
+      }
+      if (res.usage?.completion_tokens !== undefined) {
         chatSpan.setAttribute('gen_ai.usage.output_tokens', res.usage.completion_tokens);
+      }
 
       return res;
     });
@@ -245,13 +249,14 @@ export async function analyzeImage(
 }
 
 export async function generateEmbedding(ai: Ai, text: string, logger?: Logger): Promise<number[]> {
-  const response = await tracing.enterSpan('chat', async (chatSpan) => {
-    chatSpan.setAttribute('gen_ai.operation.name', 'chat');
-    chatSpan.setAttribute('gen_ai.agent.name', VISION_AGENT_NAME);
-    chatSpan.setAttribute('gen_ai.agent.id', VISION_AGENT_ID);
-    chatSpan.setAttribute('gen_ai.request.model', AI_MODELS.EMBED);
-    chatSpan.setAttribute('gen_ai.system', 'cloudflare-workers-ai');
-    chatSpan.setAttribute('gen_ai.input.messages', JSON.stringify({ text: [text] }));
+  const response = await tracing.enterSpan('embeddings', async (embedSpan) => {
+    embedSpan.setAttribute('gen_ai.operation.name', 'embeddings');
+    embedSpan.setAttribute('gen_ai.agent.name', VISION_AGENT_NAME);
+    embedSpan.setAttribute('gen_ai.agent.id', VISION_AGENT_ID);
+    embedSpan.setAttribute('gen_ai.request.model', AI_MODELS.EMBED);
+    embedSpan.setAttribute('gen_ai.provider.name', 'cloudflare-workers-ai');
+    embedSpan.setAttribute('gen_ai.system', 'cloudflare-workers-ai');
+    embedSpan.setAttribute('gen_ai.input.messages', JSON.stringify({ text: [text] }));
 
     const { result: res } = await runAiWithQuotaFallback<{ data: number[][] }>(
       ai,
@@ -259,7 +264,7 @@ export async function generateEmbedding(ai: Ai, text: string, logger?: Logger): 
       { text: [text] },
       logger,
     );
-    chatSpan.setAttribute('gen_ai.output.messages', JSON.stringify({ dimensions: res.data?.[0]?.length || 0 }));
+    embedSpan.setAttribute('gen_ai.output.messages', JSON.stringify({ dimensions: res.data?.[0]?.length || 0 }));
     return res;
   });
   return response.data[0];

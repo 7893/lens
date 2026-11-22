@@ -4,7 +4,26 @@ import { ImageResult, ImageDetail } from '@lens/shared';
 import { useEffect } from 'react';
 import useSWR from 'swr';
 
-const fetcher = (url: string) => fetch(url).then((r) => r.json());
+const fetcher = async (url: string) => {
+  const r = await fetch(url);
+  if (!r.ok) {
+    throw new Error(`Request failed with status ${r.status}`);
+  }
+  return r.json();
+};
+
+function toSafeExternalUrl(raw?: string | null): string | null {
+  if (!raw) return null;
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.toString();
+    }
+  } catch {
+    // invalid URL
+  }
+  return null;
+}
 
 const Stat = ({ icon: Icon, label, value }: { icon: LucideIcon; label: string; value: string | number | null }) => {
   if (!value) return null;
@@ -21,6 +40,9 @@ const Stat = ({ icon: Icon, label, value }: { icon: LucideIcon; label: string; v
 
 export function ImageModal({ image, score, onClose }: { image: ImageResult; score?: number; onClose: () => void }) {
   const { data: detail } = useSWR<ImageDetail>(`/api/images/${image.id}`, fetcher);
+  const sponsorUrl = toSafeExternalUrl(detail?.sponsorship?.url);
+  const photographerUrl = toSafeExternalUrl(detail?.photographer?.profile);
+  const sourceUrl = toSafeExternalUrl(detail?.source);
 
   useEffect(() => {
     const handler = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
@@ -71,14 +93,20 @@ export function ImageModal({ image, score, onClose }: { image: ImageResult; scor
                     <Chip size="sm" color="warning" variant="soft" className="mb-1 text-[10px]">
                       Sponsored
                     </Chip>
-                    <a
-                      href={detail.sponsorship.url || '#'}
-                      target="_blank"
-                      rel="noopener"
-                      className="text-sm font-semibold text-amber-900 hover:underline truncate block"
-                    >
-                      {detail.sponsorship.name}
-                    </a>
+                    {sponsorUrl ? (
+                      <a
+                        href={sponsorUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-sm font-semibold text-amber-900 hover:underline truncate block"
+                      >
+                        {detail.sponsorship.name}
+                      </a>
+                    ) : (
+                      <span className="text-sm font-semibold text-amber-900 truncate block">
+                        {detail.sponsorship.name}
+                      </span>
+                    )}
                   </div>
                 </div>
               )}
@@ -94,14 +122,18 @@ export function ImageModal({ image, score, onClose }: { image: ImageResult; scor
                     />
                   )}
                   <div className="flex-1 min-w-0">
-                    <a
-                      href={detail.photographer.profile || '#'}
-                      target="_blank"
-                      rel="noopener"
-                      className="font-bold text-gray-900 hover:text-blue-600 transition-colors block"
-                    >
-                      {detail.photographer.name}
-                    </a>
+                    {photographerUrl ? (
+                      <a
+                        href={photographerUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="font-bold text-gray-900 hover:text-blue-600 transition-colors block"
+                      >
+                        {detail.photographer.name}
+                      </a>
+                    ) : (
+                      <span className="font-bold text-gray-900 block">{detail.photographer.name}</span>
+                    )}
                     <p className="text-[11px] text-gray-400">{detail.photographer.location || 'Unknown'}</p>
                     {detail.photographer.forHire && (
                       <Chip size="sm" color="success" variant="soft" className="mt-1 text-[10px]">
@@ -193,11 +225,11 @@ export function ImageModal({ image, score, onClose }: { image: ImageResult; scor
               </div>
 
               {/* CTA */}
-              {detail?.source && (
+              {sourceUrl && (
                 <a
-                  href={detail.source}
+                  href={sourceUrl}
                   target="_blank"
-                  rel="noopener"
+                  rel="noopener noreferrer"
                   className="flex items-center justify-center gap-2 py-3 w-full bg-gray-900 text-white font-bold text-xs rounded-2xl hover:bg-black transition-colors"
                 >
                   <ExternalLink className="w-4 h-4" /> View Original on Unsplash

@@ -35,7 +35,15 @@ export function decodeCursor(cursorStr: string): SearchCursor | null {
     }
     const json = atob(base64);
     const parsed = JSON.parse(json);
-    if (typeof parsed.o !== 'number' || typeof parsed.q !== 'string' || typeof parsed.v !== 'string') {
+    if (
+      !parsed ||
+      typeof parsed !== 'object' ||
+      typeof parsed.o !== 'number' ||
+      !Number.isInteger(parsed.o) ||
+      parsed.o < 0 ||
+      typeof parsed.q !== 'string' ||
+      typeof parsed.v !== 'string'
+    ) {
       return null;
     }
     return {

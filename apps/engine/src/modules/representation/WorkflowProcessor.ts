@@ -31,18 +31,37 @@ export class WorkflowProcessor {
     // 2. Store optimized display version under display monthly archive
     if (displayUrl) {
       const displayResp = await fetch(displayUrl);
-      if (displayResp.ok) {
-        const buffer = await displayResp.arrayBuffer();
-        await this.env.R2.put(displayKey, buffer, {
-          httpMetadata: { contentType: 'image/jpeg' },
-        });
+      if (!displayResp.ok) {
+        throw new Error(`Failed to fetch display asset for ${photoId}: HTTP ${displayResp.status}`);
       }
+      const buffer = await displayResp.arrayBuffer();
+      await this.env.R2.put(displayKey, buffer, {
+        httpMetadata: { contentType: 'image/jpeg' },
+      });
     }
 
     // 3. Trigger Unsplash download location (API compliance)
     const dlUrl = meta?.links?.download_location;
     if (dlUrl) {
-      await fetch(`${dlUrl}?client_id=${this.env.UNSPLASH_API_KEY}`);
+      let parsedDlUrl: URL | null = null;
+      try {
+        parsedDlUrl = new URL(dlUrl);
+      } catch {
+        this.logger.warn(`Skipping invalid Unsplash download_location URL for ${photoId}`);
+      }
+      if (parsedDlUrl && parsedDlUrl.origin === 'https://api.unsplash.com') {
+        const dlResp = await fetch(parsedDlUrl.toString(), {
+          headers: {
+            Authorization: `Client-ID ${this.env.UNSPLASH_API_KEY}`,
+            'Accept-Version': 'v1',
+          },
+        });
+        if (!dlResp.ok) {
+          this.logger.warn(`Unsplash download trigger returned HTTP ${dlResp.status} for ${photoId}`);
+        }
+      } else if (parsedDlUrl) {
+        this.logger.warn(`Rejected untrusted Unsplash download_location origin for ${photoId}: ${parsedDlUrl.origin}`);
+      }
     }
 
     return { rawKey, displayKey };
