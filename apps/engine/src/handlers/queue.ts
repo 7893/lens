@@ -1,5 +1,10 @@
 import { ProcessorBindings, IngestionTask, Logger, createTrace } from '@lens/shared';
 
+function isWorkflowAlreadyExistsError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return message.includes('instance.already_exists') || message.toLowerCase().includes('already exists');
+}
+
 export async function handleQueue(batch: MessageBatch<IngestionTask>, env: ProcessorBindings): Promise<void> {
   const logger = new Logger(createTrace('QUEUE'), env.TELEMETRY);
   let dispatched = 0;
@@ -12,6 +17,12 @@ export async function handleQueue(batch: MessageBatch<IngestionTask>, env: Proce
       msg.ack();
       dispatched++;
     } catch (error) {
+      if (isWorkflowAlreadyExistsError(error)) {
+        // Deterministic workflow IDs make duplicate queue deliveries idempotent.
+        logger.info(`Workflow already exists, acknowledging duplicate message: ${msg.body.photoId}`);
+        msg.ack();
+        continue;
+      }
       logger.error(`Queue dispatch failed: ${msg.body.photoId}`, error);
       logger.metric('queue_error', [], [msg.body.photoId, msg.body.type, String(error).slice(0, 80)]);
       msg.retry();

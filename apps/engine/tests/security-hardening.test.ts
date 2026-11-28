@@ -217,6 +217,37 @@ describe('Security & Reliability Hardening', () => {
       });
       expect(ackMock).toHaveBeenCalledTimes(1);
     });
+
+    it('acknowledges duplicate workflow deliveries without retrying or emitting queue_error', async () => {
+      const createMock = vi.fn().mockRejectedValue(new Error('(instance.already_exists) Instance already exists'));
+      const ackMock = vi.fn();
+      const retryMock = vi.fn();
+      const writeDataPointMock = vi.fn();
+      const batch = {
+        messages: [
+          {
+            body: {
+              type: 'process-photo',
+              photoId: 'photo-dup-1',
+              downloadUrl: 'https://images.unsplash.com/raw',
+            } as IngestionTask,
+            ack: ackMock,
+            retry: retryMock,
+          },
+        ],
+      } as unknown as MessageBatch<IngestionTask>;
+
+      const env = {
+        PHOTO_WORKFLOW: { create: createMock },
+        TELEMETRY: { writeDataPoint: writeDataPointMock },
+      } as unknown as ProcessorBindings;
+
+      await handleQueue(batch, env);
+
+      expect(ackMock).toHaveBeenCalledTimes(1);
+      expect(retryMock).not.toHaveBeenCalled();
+      expect(writeDataPointMock).not.toHaveBeenCalled();
+    });
   });
 
   describe('HTTP security headers, CORS, and route validation', () => {
