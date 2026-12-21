@@ -13,7 +13,8 @@ export class WorkflowProcessor {
   ) {}
 
   /**
-   * Downloads original and optimized versions of the image to R2 partitioned by month.
+   * Downloads original image to the archive R2 bucket (abc) under Unsplash/{YYYYMM}/
+   * and display thumbnail to lens-r2 under display/{YYYYMM}/.
    */
   async downloadAndStore(
     photoId: string,
@@ -22,11 +23,11 @@ export class WorkflowProcessor {
     meta?: UnsplashPhoto,
   ): Promise<{ rawKey: string; displayKey: string }> {
     const yearMonth = formatYearMonth(meta?.created_at);
-    const rawKey = `${yearMonth}/${photoId}.jpg`;
+    const rawKey = `Unsplash/${yearMonth}/${photoId}.jpg`;
     const displayKey = `display/${yearMonth}/${photoId}.jpg`;
 
-    // 1. Store Raw high-res at root monthly archive
-    await streamToR2(downloadUrl, rawKey, this.env.R2, this.logger);
+    // 1. Store Raw high-res original in archive bucket (RAW_R2 -> abc, fallback R2)
+    await streamToR2(downloadUrl, rawKey, this.env.RAW_R2 ?? this.env.R2, this.logger);
 
     // 2. Store optimized display version under display monthly archive
     if (displayUrl) {
@@ -123,7 +124,7 @@ export class WorkflowProcessor {
   ) {
     const now = Date.now();
     const yearMonth = formatYearMonth(meta?.created_at || now);
-    const rawKey = keys?.rawKey || `${yearMonth}/${photoId}.jpg`;
+    const rawKey = keys?.rawKey || `Unsplash/${yearMonth}/${photoId}.jpg`;
     const displayKey = keys?.displayKey || `display/${yearMonth}/${photoId}.jpg`;
 
     await this.env.DB.prepare(

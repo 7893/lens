@@ -5,6 +5,7 @@ export interface BaseBindings {
   DB: D1Database;
   HYPERDRIVE?: Hyperdrive;
   R2: R2Bucket;
+  RAW_R2?: R2Bucket;
   VECTORIZE: VectorizeIndex;
   AI: Ai;
   SETTINGS: KVNamespace;

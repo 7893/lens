@@ -67,15 +67,18 @@ images.get('/:id', async (c) => {
  * Image Proxy Service
  * Serves images directly from R2 with extreme edge caching (1 year).
  * Supports:
- * - Root monthly raw images: /:yearmonth/:filename (e.g. /202609/photo.jpg)
- * - Monthly display thumbnails: /display/:yearmonth/:filename (e.g. /display/202609/photo.jpg)
+ * - Archived raw images: /Unsplash/:yearmonth/:filename (from RAW_R2 -> abc)
+ * - Monthly display thumbnails: /display/:yearmonth/:filename (from R2 -> lens-r2)
+ * - Legacy monthly raw paths: /:yearmonth/:filename (checks RAW_R2 Unsplash/ first, then R2)
  * - Legacy flat thumbnails: /display/:filename with transparent fallback to reorganized keys
  */
 
-// 3-segment proxy: /display/:yearmonth/:filename
+// 3-segment proxy: /display/:yearmonth/:filename or /Unsplash/:yearmonth/:filename
 images.get('/:prefix/:yearmonth/:filename', async (c) => {
   const { prefix, yearmonth, filename } = c.req.param();
-  if (prefix !== 'display') return c.text('Invalid asset type', 400);
+  const isDisplay = prefix === 'display';
+  const isRawArchive = prefix === 'Unsplash';
+  if (!isDisplay && !isRawArchive) return c.text('Invalid asset type', 400);
   if (!/^\d{6}$/.test(yearmonth)) return c.text('Invalid yearmonth', 400);
   if (!/^[a-zA-Z0-9_-]+\.jpg$/.test(filename)) return c.text('Invalid filename', 400);
 
@@ -83,12 +86,19 @@ images.get('/:prefix/:yearmonth/:filename', async (c) => {
   const cachedResponse = await cache.match(c.req.raw);
   if (cachedResponse) return cachedResponse;
 
-  // 1. Try monthly display key: display/${yearmonth}/${filename}
-  let object = await c.env.R2.get(`${prefix}/${yearmonth}/${filename}`);
+  let object: R2ObjectBody | null;
+  if (isDisplay) {
+    // 1. Try monthly display key: display/${yearmonth}/${filename}
+    object = await c.env.R2.get(`${prefix}/${yearmonth}/${filename}`);
 
-  // 2. Fallback to flat path if not yet reorganized: display/${filename}
-  if (!object) {
-    object = await c.env.R2.get(`${prefix}/${filename}`);
+    // 2. Fallback to flat path if not yet reorganized: display/${filename}
+    if (!object) {
+      object = await c.env.R2.get(`${prefix}/${filename}`);
+    }
+  } else {
+    // Raw original archive in abc under Unsplash/${yearmonth}/${filename}
+    const rawBucket = c.env.RAW_R2 ?? c.env.R2;
+    object = await rawBucket.get(`${prefix}/${yearmonth}/${filename}`);
   }
 
   if (!object) return c.text('Asset not found', 404);
@@ -119,7 +129,7 @@ images.get('/:type/:filename', async (c) => {
   const cachedResponse = await cache.match(c.req.raw);
   if (cachedResponse) return cachedResponse;
 
-  let object = null;
+  let object: R2ObjectBody | null = null;
 
   if (isDisplay) {
     // 1. Try legacy flat key first: display/${filename}
@@ -136,8 +146,15 @@ images.get('/:type/:filename', async (c) => {
       }
     }
   } else if (isYearMonth) {
-    // Raw image in root monthly archive: ${yearmonth}/${filename}
-    object = await c.env.R2.get(`${type}/${filename}`);
+    // Check archived raw image in RAW_R2 (abc) under Unsplash/${yearmonth}/${filename} first
+    if (c.env.RAW_R2) {
+      object = await c.env.RAW_R2.get(`Unsplash/${type}/${filename}`);
+    }
+
+    // Fallback: legacy raw image in primary R2 bucket
+    if (!object) {
+      object = await c.env.R2.get(`${type}/${filename}`);
+    }
 
     // Fallback: check legacy raw/${filename}
     if (!object) {

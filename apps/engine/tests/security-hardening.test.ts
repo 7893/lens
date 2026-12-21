@@ -185,6 +185,47 @@ describe('Security & Reliability Hardening', () => {
       });
       expect(fetchCalls).toHaveLength(2);
     });
+
+    it('stores raw originals in RAW_R2 under Unsplash/{YYYYMM}/ and thumbnails in R2 under display/{YYYYMM}/', async () => {
+      const mockR2 = { put: vi.fn().mockResolvedValue(undefined) } as unknown as R2Bucket;
+      const mockRawR2 = { put: vi.fn().mockResolvedValue(undefined) } as unknown as R2Bucket;
+      const env = {
+        R2: mockR2,
+        RAW_R2: mockRawR2,
+        UNSPLASH_API_KEY: 'secret-key',
+      } as unknown as ProcessorBindings;
+
+      globalThis.fetch = vi
+        .fn()
+        .mockResolvedValueOnce(new Response(new Uint8Array([1, 2, 3]), { status: 200 }))
+        .mockResolvedValueOnce(new Response(new Uint8Array([4, 5, 6]), { status: 200 }));
+
+      const processor = new WorkflowProcessor(env, logger);
+      const keys = await processor.downloadAndStore(
+        'p-split',
+        'https://images.unsplash.com/raw',
+        'https://images.unsplash.com/reg',
+        {
+          id: 'p-split',
+          created_at: '2026-12-21T00:00:00Z',
+          width: 100,
+          height: 100,
+          color: '#000',
+          description: null,
+          alt_description: null,
+          urls: { raw: '', full: '', regular: '', small: '', thumb: '' },
+          links: { self: '', html: '', download: '', download_location: '' },
+          user: { id: 'u1', username: 'u', name: 'U' },
+        },
+      );
+
+      expect(keys).toEqual({
+        rawKey: 'Unsplash/202612/p-split.jpg',
+        displayKey: 'display/202612/p-split.jpg',
+      });
+      expect(mockRawR2.put).toHaveBeenCalledWith('Unsplash/202612/p-split.jpg', expect.anything(), expect.anything());
+      expect(mockR2.put).toHaveBeenCalledWith('display/202612/p-split.jpg', expect.anything(), expect.anything());
+    });
   });
 
   describe('Queue deterministic workflow ID', () => {

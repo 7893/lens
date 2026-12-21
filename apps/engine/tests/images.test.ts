@@ -318,6 +318,44 @@ describe('Images API Route', () => {
       expect(mockR2.get).toHaveBeenCalledWith('202609/rawphoto.jpg');
     });
 
+    it('serves archived raw image from RAW_R2 for Unsplash and legacy monthly paths', async () => {
+      const mockBody = new ReadableStream();
+      const mockRawR2Object = {
+        body: mockBody,
+        httpEtag: '"archive-etag-1"',
+        writeHttpMetadata: vi.fn(),
+      };
+      const mockRawR2 = { get: vi.fn().mockResolvedValue(mockRawR2Object) };
+      const envWithRaw = { ...env, RAW_R2: mockRawR2 } as unknown as ApiBindings;
+
+      const executionCtx = { waitUntil: vi.fn() };
+      const res1 = await images.request(
+        '/Unsplash/202612/archived.jpg',
+        {},
+        envWithRaw,
+        executionCtx as unknown as ExecutionContext,
+      );
+      expect(res1.status).toBe(200);
+      expect(mockRawR2.get).toHaveBeenCalledWith('Unsplash/202612/archived.jpg');
+      expect(mockR2.get).not.toHaveBeenCalled();
+
+      mockRawR2.get.mockClear();
+      mockRawR2.get.mockResolvedValueOnce({
+        body: new ReadableStream(),
+        httpEtag: '"archive-etag-2"',
+        writeHttpMetadata: vi.fn(),
+      });
+      const res2 = await images.request(
+        '/202609/legacy-raw.jpg',
+        {},
+        envWithRaw,
+        executionCtx as unknown as ExecutionContext,
+      );
+      expect(res2.status).toBe(200);
+      expect(mockRawR2.get).toHaveBeenCalledWith('Unsplash/202609/legacy-raw.jpg');
+      expect(mockR2.get).not.toHaveBeenCalled();
+    });
+
     it('falls back to D1 lookup when legacy flat display link was reorganized into monthly path', async () => {
       const mockBody = new ReadableStream();
       const mockR2Object = {

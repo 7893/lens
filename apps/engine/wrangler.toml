@@ -27,10 +27,15 @@ index_name = "lens-vectorize"
 binding = "AI"
 gateway = "lens-gateway"
 
-# R2 Bucket (Image Storage)
+# R2 Bucket (Display Thumbnails)
 [[r2_buckets]]
 binding = "R2"
 bucket_name = "lens-r2"
+
+# R2 Bucket (Original Raw Archive)
+[[r2_buckets]]
+binding = "RAW_R2"
+bucket_name = "abc"
 
 [[kv_namespaces]]
 binding = "SETTINGS"
