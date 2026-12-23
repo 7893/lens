@@ -15,7 +15,7 @@
   "dependencies": {
     "@lens/shared": "workspace:*",
     "hono": "^4.13.20",
-    "mysql2": "^3.24.6"
+    "mysql2": "^3.25.0"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20260730.1",
